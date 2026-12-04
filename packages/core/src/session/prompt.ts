@@ -124,7 +124,9 @@ const materializeAttachment = Effect.fn("SessionPrompt.materializeAttachment")(f
       message: `Attachment exceeds the ${MAX_ATTACHMENT_BYTES} byte limit: ${label}`,
     })
 
-  const mime = resolved.mime ?? Mime.detect(resolved.bytes)
+  // Magic bytes decide whether an attachment is media; the name only refines a sniffed MP4 container into audio
+  // (`.m4a`/`.aac` with an `isom` brand). Unsniffed files stay `text/plain`, so `.md` keeps the text path.
+  const mime = resolved.mime ?? Mime.detect(resolved.bytes, resolved.name ?? input.name)
   const content =
     mime === "text/plain" && resolved.start !== undefined
       ? Buffer.from(
