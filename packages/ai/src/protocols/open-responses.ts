@@ -29,6 +29,7 @@ import { OpenResponsesOptions } from "./utils/open-responses-options.js"
 import { Lifecycle } from "./utils/lifecycle.js"
 import { ToolStream } from "./utils/tool-stream.js"
 import { OpenAIFreeform } from "./openai-freeform.js"
+import { audioFormat } from "./utils/media-input.js"
 
 const ADAPTER = "open-responses"
 const NAME = "Open Responses"
@@ -541,6 +542,14 @@ const lowerMedia = Effect.fnUntraced(function* (part: MediaPart, request: LLMReq
   const media = part.media.inline()
   const providerMedia = adapter.lowerMedia ? yield* adapter.lowerMedia({ part, media, request }) : undefined
   if (providerMedia) return providerMedia
+  if (part.media.kind === "audio" && isMuse(request))
+    return {
+      type: "input_audio" as const,
+      input_audio: {
+        data: (yield* ProviderShared.requireInlineMedia(adapter.name, part.media)).base64,
+        format: audioFormat(part.media.mediaType),
+      },
+    }
   const rawDetail = part.native?.[metadataKey(request.model)]?.detail
   const detail = rawDetail === undefined ? undefined : yield* decodeImageDetail(rawDetail)
   const mime = part.media.mediaType.toLowerCase()
@@ -598,21 +607,30 @@ const lowerToolResultOutput = Effect.fnUntraced(function* (
 
 const DEFAULT_EFFORT = "medium"
 
-// A call's output only follows the whole assistant turn, and Meta's Muse models, directly or through a gateway,
-// reject a commentary message replayed while a call is waiting for it. Text after a call keeps its place without
-// the phase there; other providers accept it and keep the phase.
-const rejectsPendingCommentary = (request: LLMRequest) =>
-  request.model.provider === "meta" || /(?:^|\/)muse-/i.test(request.model.id)
+// Meta's Muse models, directly or through a gateway such as OpenCode Zen, read audio only as nested `input_audio`,
+// reject audio or video nested in a tool result, and reject a commentary message replayed while a call is waiting
+// for its output.
+const isMuse = (request: LLMRequest) => request.model.provider === "meta" || /(?:^|\/)muse-/i.test(request.model.id)
+const nestedMediaRejected = <Part extends { readonly type: string }>(
+  part: Part,
+): part is Extract<Part, { readonly type: "input_audio" | "input_video" }> =>
+  part.type === "input_audio" || part.type === "input_video"
 
 export const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, adapter: ProviderAdapter) {
   const input: InputItem[] = []
   const key = metadataKey(request.model)
   const custom = OpenAIFreeform.tools(request)
-  const pendingCommentaryRejected = rejectsPendingCommentary(request)
+  const muse = isMuse(request)
+  // Muse tool-result audio and video, attached in a user message after the complete result batch.
+  const attachments: MediaInput[] = []
+  const flushAttachments = () => {
+    if (attachments.length > 0) input.push({ type: "message", role: "user", content: attachments.splice(0) })
+  }
   const customTool = (part: ToolCallPart | ToolResultPart) =>
     part.namespace === undefined ? custom.get(part.name) : undefined
 
   for (const message of request.messages) {
+    if (message.role !== "tool") flushAttachments()
     const rawMetadata = message.role === "user" || message.role === "assistant" ? message.native?.[key] : undefined
     const metadata = rawMetadata === undefined ? undefined : yield* decodeMessageMetadata(rawMetadata)
     if (message.role === "system") {
@@ -660,7 +678,9 @@ export const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, a
           const id = itemID(part.native, key) ?? metadata?.itemId
           const partPhase = messagePhase(partMetadata?.phase)
           const declared = partPhase === undefined ? metadata?.phase : partPhase
-          const phase = calledTool && declared === "commentary" && pendingCommentaryRejected ? undefined : declared
+          // A call's output only follows the whole assistant turn. Text after a call keeps its place without the
+          // phase where Muse rejects it; other providers accept it and keep the phase.
+          const phase = calledTool && declared === "commentary" && muse ? undefined : declared
           const group = groups.at(-1)
           if (group && group.id === id && group.phase === phase) group.parts.push(part)
           else groups.push({ id, phase, parts: [part] })
@@ -765,13 +785,22 @@ export const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, a
     }
 
     for (const part of message.content) {
+      const output = yield* lowerToolResultOutput(part, request, adapter)
+      const moved = muse && typeof output !== "string" ? output.filter(nestedMediaRejected) : []
+      attachments.push(...moved)
       input.push({
         type: customTool(part) ? "custom_tool_call_output" : "function_call_output",
         call_id: part.id,
-        output: yield* lowerToolResultOutput(part, request, adapter),
+        output:
+          typeof output === "string" || moved.length === 0
+            ? output
+            : moved.length === output.length
+              ? "Media attached in the following user message."
+              : output.filter((item) => !nestedMediaRejected(item)),
       })
     }
   }
+  flushAttachments()
 
   return input
 })
