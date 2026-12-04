@@ -2003,11 +2003,16 @@ describe("OpenAI Responses route", () => {
     }),
   )
 
-  it.effect("lowers Meta and Alibaba user/tool audio using their native formats", () =>
+  it.effect("lowers Meta, Muse through a gateway, and Alibaba user/tool audio using their native formats", () =>
     Effect.gen(function* () {
       for (const [audioModel, audio] of [
         [
           Meta.meta({ apiKey: "test" }).model("audio-model"),
+          { type: "input_audio", input_audio: { data: "AAECAw==", format: "mp3" } },
+        ],
+        // OpenCode Zen and Go serve Muse through the OpenAI Responses route.
+        [
+          OpenAI.openai({ apiKey: "test", baseURL: "https://opencode.ai/inference/openai/v1" }).model("muse-spark-1.3"),
           { type: "input_audio", input_audio: { data: "AAECAw==", format: "mp3" } },
         ],
         [
