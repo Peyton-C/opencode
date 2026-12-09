@@ -378,6 +378,29 @@ describe("SessionModelRequest.unsupportedParts audio and video", () => {
     ])
     expect(unsupportedParts(messages, accepts, "opencode-go", "responses")[0]?.content).toEqual([audio, videoRefused])
   })
+
+  test("sends Muse only WAV and MP3, directly or through a gateway", () => {
+    const wav = { type: "media" as const, media: Media.base64("AAAA", "audio/wav"), filename: "clip.wav" }
+    const mp3 = { type: "media" as const, media: Media.base64("AAAA", "audio/mpeg"), filename: "clip.mp3" }
+    const messages = [
+      Message.user([wav, mp3, { type: "media", media: Media.base64("AAAA", "audio/mp4"), filename: "clip.m4a" }]),
+    ]
+    const accepts = capabilities(["text", "audio"])
+    const refused = [
+      wav,
+      mp3,
+      TextPart.make('ERROR: Cannot read "clip.m4a" (this model does not support audio/mp4 input). Inform the user.'),
+    ]
+
+    expect(unsupportedParts(messages, accepts, "meta", "responses", "muse-wonder")[0]?.content).toEqual(refused)
+    expect(
+      unsupportedParts(messages, accepts, "opencode-go", "responses", "muse-spark-1.2-contributor")[0]?.content,
+    ).toEqual(refused)
+    expect(unsupportedParts(messages, accepts, "openrouter", "chat-completions", "meta/muse-wonder")[0]?.content).toEqual(
+      refused,
+    )
+    expect(unsupportedParts(messages, accepts, "opencode-go", "chat-completions", "mimo-v2.6-pro")).toEqual(messages)
+  })
 })
 
 describe("SessionModelRequest.boundMedia", () => {
