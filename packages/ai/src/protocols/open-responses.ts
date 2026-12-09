@@ -57,6 +57,9 @@ export type MediaInput =
   | typeof OpenResponsesInputImage.Type
   | typeof OpenResponsesInputFile.Type
   | { readonly type: "input_video"; readonly video_url: string }
+  | { readonly type: "input_audio"; readonly input_audio: { readonly data: string; readonly format: string } }
+  | { readonly type: "input_audio"; readonly data: string; readonly format: string }
+  | { readonly type: "input_audio"; readonly audio_url: string; readonly format: string }
 type OpenResponsesInputContent = typeof OpenResponsesInputText.Type | MediaInput
 
 export const OpenResponsesOutputText = Schema.Struct({
@@ -385,7 +388,7 @@ export interface ProviderAdapter {
     readonly part: MediaPart
     readonly media: Media.Inline | undefined
     readonly request: LLMRequest
-  }) => MediaInput | undefined
+  }) => Effect.Effect<MediaInput | undefined, AIError>
   readonly restoreHostedToolItem?: (item: unknown) => HostedToolReplayItem | undefined
   /** Lowers a `Message.tools(...)` marker sent in place; routes without it must fold tool updates. */
   readonly lowerToolChanges?: (changes: ToolChanges) => Effect.Effect<ReadonlyArray<InputItem>, AIError>
@@ -536,7 +539,7 @@ const decodeMessageMetadata = ProviderShared.validateWith(Schema.decodeUnknownEf
 
 const lowerMedia = Effect.fnUntraced(function* (part: MediaPart, request: LLMRequest, adapter: ProviderAdapter) {
   const media = part.media.inline()
-  const providerMedia = adapter.lowerMedia?.({ part, media, request })
+  const providerMedia = adapter.lowerMedia ? yield* adapter.lowerMedia({ part, media, request }) : undefined
   if (providerMedia) return providerMedia
   const rawDetail = part.native?.[metadataKey(request.model)]?.detail
   const detail = rawDetail === undefined ? undefined : yield* decodeImageDetail(rawDetail)

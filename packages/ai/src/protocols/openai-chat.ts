@@ -32,6 +32,7 @@ import { OpenResponsesOptions } from "./utils/open-responses-options.js"
 import { Lifecycle } from "./utils/lifecycle.js"
 import { ToolStream } from "./utils/tool-stream.js"
 import { OpenAIFreeform } from "./openai-freeform.js"
+import { MediaInput } from "./utils/media-input.js"
 
 const ADAPTER = "openai-chat"
 const RESERVED_REASONING_FIELDS = new Set(["role", "content", "refusal", "tool_calls"])
@@ -138,6 +139,7 @@ type OpenAIChatTextContent = {
 
 type OpenAIChatUserContent =
   | OpenAIChatTextContent
+  | { readonly type: "input_audio"; readonly input_audio: { readonly data: string; readonly format: string } }
   | { readonly type: "image_url"; readonly image_url: { readonly url: string } }
   | { readonly type: "video_url"; readonly video_url: { readonly url: string } }
   | { readonly type: "file"; readonly file: { readonly filename: string; readonly file_data: string } }
@@ -333,6 +335,7 @@ export interface ParserState {
 // OpenAI Chat wire format. Keep provider quirks here instead of leaking native
 // fields into `LLMRequest`.
 interface LoweringOptions {
+  readonly lowerAudio?: (part: MediaPart) => Effect.Effect<OpenAIChatUserContent, AIError>
   readonly cacheControl?: (cache: CacheHint | undefined) => OpenAIChatCacheControl | undefined
   readonly toolCallID?: (id: string) => string
   /** Project provider-specific fields from the exact source, even when other messages are dropped during lowering. */
@@ -411,7 +414,17 @@ const lowerToolCall = (part: ToolCallPart, options: MessageLoweringOptions): Ope
   }
 }
 
-const lowerMedia = Effect.fnUntraced(function* (part: MediaPart) {
+const lowerMedia = Effect.fnUntraced(function* (part: MediaPart, options: LoweringOptions) {
+  if (part.media.kind === "audio") {
+    if (options.lowerAudio) return yield* options.lowerAudio(part)
+    return {
+      type: "input_audio" as const,
+      input_audio: {
+        data: (yield* ProviderShared.requireInlineMedia("OpenAI Chat", part.media)).base64,
+        format: MediaInput.audioFormat(part.media.mediaType),
+      },
+    }
+  }
   // Chat Completions accepts PDFs, and no other documents, as inline `file` parts; file URLs are not supported.
   if (part.media.mediaType.toLowerCase() === "application/pdf")
     return {
@@ -466,7 +479,7 @@ const lowerUserMessage = Effect.fnUntraced(function* (message: UserMessage, opti
       continue
     }
     if (part.type === "media") {
-      content.push(yield* lowerMedia(part))
+      content.push(yield* lowerMedia(part, options))
       continue
     }
   }
@@ -560,7 +573,9 @@ const lowerToolMessages = Effect.fnUntraced(function* (message: ToolMessage, opt
       toolMessage(options.toolCallID?.(part.id) ?? part.id, text.join("\n"), options.cacheControl?.(part.cache)),
     )
     const files = content.filter((item) => item.type === "file")
-    attachments.push(...(yield* Effect.forEach(files, (item) => lowerMedia(ProviderShared.toolFileMedia(item)))))
+    attachments.push(
+      ...(yield* Effect.forEach(files, (item) => lowerMedia(ProviderShared.toolFileMedia(item), options))),
+    )
   }
   return { messages, attachments }
 })
