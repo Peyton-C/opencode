@@ -74,7 +74,8 @@ export function Home() {
     const text = startup()
     if (sent) return
     if (!r || !text) return
-    if (!local.model.ready || !local.model.catalogReady) return
+    // A named model that never appears leaves the prompt unsent rather than sending it to another model.
+    if (!local.model.ready || !local.model.catalogReady || !local.model.configuredReady) return
     if (!local.agent.current() || !local.model.current()) return
     if (r.current.text !== text) return
     sent = true

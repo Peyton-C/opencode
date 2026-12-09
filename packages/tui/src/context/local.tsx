@@ -403,6 +403,16 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         get catalogReady() {
           return models() !== undefined
         },
+        /**
+         * Whether the model named by --model or the config is in the catalog, or none is named. The first catalog can
+         * arrive without it: OpenCode Go's models appear only once the Console sign-in loads, a second or so into a
+         * standalone start, and until then the fallback is the most recent model, so a --prompt sent then runs on
+         * that one instead.
+         */
+        get configuredReady() {
+          const named = args.model ? parse(args.model) : configuredModel()
+          return !named || isModelValid(named)
+        },
         recent() {
           return preferences.recent
         },
