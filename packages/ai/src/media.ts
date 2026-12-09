@@ -9,7 +9,7 @@ import { NativeMetadata } from "./schema/options.js"
 import { RequestExecutor, type HttpMiddleware } from "./route/executor.js"
 import { detectMediaType, fileMediaType } from "./utils/media-type.js"
 
-export { detectMediaType } from "./utils/media-type.js"
+export { detectMediaType, fileMediaType } from "./utils/media-type.js"
 
 const OCTET_STREAM = "application/octet-stream"
 

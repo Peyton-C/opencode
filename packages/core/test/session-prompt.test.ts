@@ -32,6 +32,7 @@ import {
   SessionTable,
 } from "@opencode/core/session/sql"
 import { SessionStore } from "@opencode/core/session/store"
+import { toLLMMessages } from "@opencode/core/session/runner/to-llm-message"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { makeLocationServiceMap } from "./fixture/location-service-map"
 import type { LocationServices } from "@opencode/core/location-services"
@@ -480,6 +481,48 @@ describe("Session.prompt", () => {
     }),
   )
 
+  it.effect("keeps markdown attachments textual so their line range reaches the model", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* Session.Service
+      const directory = yield* tmpdirScoped("opencode-session-prompt-")
+      const source = path.join(directory.path, "notes.md")
+      yield* Effect.promise(() => Bun.write(source, "# Title\n\nA markdown body\n"))
+      const sourceUri = pathToFileURL(source)
+      sourceUri.searchParams.set("start", "3")
+      sourceUri.searchParams.set("end", "3")
+
+      const message = yield* session.prompt({
+        sessionID,
+        text: "Inspect this",
+        files: [{ uri: sourceUri.href, name: "notes.md" }],
+        resume: false,
+      })
+
+      expect(message.payload.files?.[0]).toMatchObject({ mime: "text/plain", name: "notes.md" })
+      expect(Buffer.from(message.payload.files?.[0]?.data ?? "", "base64").toString("utf8")).toBe(
+        "A markdown body",
+      )
+
+      const content = toLLMMessages(
+        [
+          SessionMessage.User.make({
+            id: SessionMessage.ID.make("msg_markdown_attachment"),
+            type: "user",
+            text: "Inspect this",
+            files: [...(message.payload.files ?? [])],
+            time: { created: DateTime.makeUnsafe(0) },
+          }),
+        ],
+        Model.Ref.make({ id: Model.ID.make("model"), providerID: Provider.ID.make("provider") }),
+      )
+      expect(content[0]?.content).toMatchObject([
+        { type: "text", text: "Inspect this" },
+        { type: "text", text: "\n\nAttached file: notes.md\n\nA markdown body" },
+      ])
+    }),
+  )
+
   it.effect("materializes directories as directory attachments", () =>
     Effect.gen(function* () {
       yield* setup
@@ -534,6 +577,69 @@ describe("Session.prompt", () => {
       ])
       const stored = yield* admitted(message.id)
       expect(stored?.type === "user" ? stored.payload.files : undefined).toEqual(message.payload.files)
+    }),
+  )
+
+  it.effect("materializes local and inline video attachments before admission", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* Session.Service
+      const directory = yield* tmpdirScoped("opencode-session-prompt-")
+      const mp4 = Buffer.from("000000206674797069736f6d0000020069736f6d69736f32617663316d703431", "hex")
+      const webm = Buffer.from("1a45dfa39f4286810142f7810142f2810442f381084282847765626d4287810442858102", "hex")
+      const mov = Buffer.from("00000014667479707174202000000200717420200000000877696465", "hex")
+      const source = path.join(directory.path, "clip.webm")
+      yield* Effect.promise(() => Bun.write(source, webm))
+      const uri = pathToFileURL(source).href
+
+      const message = yield* session.prompt({
+        sessionID,
+        text: "Inspect these videos",
+        files: [
+          { uri: `data:video/mp4;base64,${mp4.toString("base64")}`, name: "clip.mp4" },
+          { uri },
+          { uri: `data:video/quicktime;base64,${mov.toString("base64")}`, name: "clip.mov" },
+        ],
+        resume: false,
+      })
+
+      expect(message.payload.files).toEqual([
+        { data: mp4.toString("base64"), mime: "video/mp4", source: { type: "inline" }, name: "clip.mp4" },
+        {
+          data: Buffer.from(webm).toString("base64"),
+          mime: "video/webm",
+          source: { type: "uri", uri },
+          name: "clip.webm",
+        },
+        { data: mov.toString("base64"), mime: "video/quicktime", source: { type: "inline" }, name: "clip.mov" },
+      ])
+      const stored = yield* admitted(message.id)
+      expect(stored?.type === "user" ? stored.payload.files : undefined).toEqual(message.payload.files)
+    }),
+  )
+
+  it.effect("refines generic-brand MP4 audio attachments by their name", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* Session.Service
+      const directory = yield* tmpdirScoped("opencode-session-prompt-")
+      // An `isom` major brand is shared by MP4 video and AAC audio, so only the name says this is audio.
+      const isom = Buffer.from("000000206674797069736f6d0000020069736f6d69736f32617663316d703431", "hex")
+      const source = path.join(directory.path, "track.m4a")
+      yield* Effect.promise(() => Bun.write(source, isom))
+
+      const message = yield* session.prompt({
+        sessionID,
+        text: "Listen to these",
+        files: [
+          { uri: pathToFileURL(source).href },
+          { uri: `data:application/octet-stream;base64,${isom.toString("base64")}`, name: "export.m4a" },
+          { uri: `data:application/octet-stream;base64,${isom.toString("base64")}`, name: "clip.mp4" },
+        ],
+        resume: false,
+      })
+
+      expect(message.payload.files?.map((file) => file.mime)).toEqual(["audio/mp4", "audio/mp4", "video/mp4"])
     }),
   )
 

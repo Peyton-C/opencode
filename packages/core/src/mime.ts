@@ -2,8 +2,12 @@ export * as Mime from "./mime.js"
 
 import { Media } from "@opencode/ai/effect"
 
-export function detect(bytes: Uint8Array) {
-  return detectMedia(bytes) ?? (isText(bytes) ? "text/plain" : "application/octet-stream")
+export function detect(bytes: Uint8Array, path?: string) {
+  const media = detectMedia(bytes)
+  if (media === undefined) return isText(bytes) ? "text/plain" : "application/octet-stream"
+  // A generic `isom` MP4 brand is shared by audio-only and video files; a `.m4a`/`.aac` name refines it to audio. The
+  // name never decides a type on its own, so unknown text stays `text/plain`.
+  return media === "video/mp4" && path !== undefined ? (Media.fileMediaType(bytes, path) ?? media) : media
 }
 
 export function detectMedia(bytes: Uint8Array) {

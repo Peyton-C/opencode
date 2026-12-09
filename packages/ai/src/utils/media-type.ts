@@ -10,7 +10,18 @@ const startsWith = (bytes: Uint8Array, prefix: ReadonlyArray<number>) =>
 export const detectMediaType = (bytes: Uint8Array): string | undefined => {
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png"
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "image/jpeg"
-  if (startsWith(bytes, [0x47, 0x49, 0x46, 0x38])) return "image/gif"
+  // A partial signature is not a GIF: the version bytes are part of the magic number, and `GIF8` alone is usually text.
+  const signature = ascii(bytes, 0, 6)
+  if (signature === "GIF87a" || signature === "GIF89a") return "image/gif"
+  // `BM` also starts ordinary text, so the DIB header and pixel offset must describe a real bitmap.
+  if (bytes.length >= 18 && startsWith(bytes, [0x42, 0x4d])) {
+    const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const pixels = header.getUint32(10, true)
+    const dib = header.getUint32(14, true)
+    // Pixels follow the 14-byte file header and a Windows or OS/2 DIB header, possibly beyond this sample.
+    if ([12, 16, 40, 52, 56, 64, 108, 124].includes(dib) && pixels >= 14 + dib) return "image/bmp"
+  }
+  // RIFF is shared by WEBP, WAVE and AVI; the four bytes at offset 8 disambiguate.
   if (bytes.length >= 12 && ascii(bytes, 0, 4) === "RIFF") {
     const riffType = ascii(bytes, 8, 12)
     if (riffType === "WEBP") return "image/webp"
@@ -20,6 +31,7 @@ export const detectMediaType = (bytes: Uint8Array): string | undefined => {
   if (bytes.length >= 12 && ascii(bytes, 0, 4) === "FORM" && ["AIFF", "AIFC"].includes(ascii(bytes, 8, 12)))
     return "audio/aiff"
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46])) return "application/pdf"
+  // ftyp is shared by AVIF, M4A, MOV and MP4; the major brand at offset 8 disambiguates.
   if (bytes.length >= 12 && ascii(bytes, 4, 8) === "ftyp") {
     // AVIF, HEIC, QuickTime and M4A share MP4's container; the major brand tells them apart, and generic HEIF brands
     // list `avif`/`avis` among the compatible brands that follow the minor version.
@@ -99,7 +111,13 @@ const extensionMediaType = (path: string): string | undefined =>
   EXTENSIONS[path.slice(path.lastIndexOf(".") + 1).toLowerCase()]
 
 /** Media type of a file's contents: sniffed magic bytes, then the path's extension. */
-export const fileMediaType = (bytes: Uint8Array, path: string) => detectMediaType(bytes) ?? extensionMediaType(path)
+export const fileMediaType = (bytes: Uint8Array, path: string) => {
+  const sniffed = detectMediaType(bytes)
+  const extension = extensionMediaType(path)
+  // The ftyp container is shared by audio-only and video files; the extension disambiguates.
+  if (sniffed === "video/mp4" && extension?.startsWith("audio/")) return extension
+  return sniffed ?? extension
+}
 
 const EXTENSION_ALIASES: Readonly<Record<string, string>> = {
   "audio/mp3": "mp3",
