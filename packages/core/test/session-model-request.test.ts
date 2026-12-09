@@ -356,10 +356,27 @@ describe("SessionModelRequest.unsupportedParts audio and video", () => {
     const accepts = capabilities(["text", "audio", "video"])
 
     expect(unsupportedParts(messages, accepts, "google", "generate-content")).toEqual(messages)
-    expect(unsupportedParts(messages, accepts, "openrouter", "chat-completions")[0]?.content).toEqual([
+    expect(unsupportedParts(messages, accepts, "anthropic", "messages")[0]?.content).toEqual([
       TextPart.make('ERROR: Cannot read "clip.wav" (this model does not support audio input). Inform the user.'),
       TextPart.make('ERROR: Cannot read "clip.mp4" (this model does not support video input). Inform the user.'),
     ])
+  })
+
+  test("sends audio over Chat Completions and Responses, which lower it to input_audio", () => {
+    const audio = { type: "media" as const, media: Media.base64("AAAA", "audio/wav"), filename: "clip.wav" }
+    const messages = [
+      Message.user([audio, { type: "media", media: Media.base64("AAAA", "video/mp4"), filename: "clip.mp4" }]),
+    ]
+    const accepts = capabilities(["text", "audio", "video"])
+    const videoRefused = TextPart.make(
+      'ERROR: Cannot read "clip.mp4" (this model does not support video input). Inform the user.',
+    )
+
+    expect(unsupportedParts(messages, accepts, "opencode-go", "chat-completions")[0]?.content).toEqual([
+      audio,
+      videoRefused,
+    ])
+    expect(unsupportedParts(messages, accepts, "opencode-go", "responses")[0]?.content).toEqual([audio, videoRefused])
   })
 })
 
