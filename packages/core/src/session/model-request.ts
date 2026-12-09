@@ -156,6 +156,12 @@ const XAI_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"])
 const VIDEO_APIS = new Set(["generate-content", "interactions"])
 const AUDIO_APIS = new Set([...VIDEO_APIS, "chat-completions", "responses"])
 
+// Meta's Muse models, directly or through a gateway, read only WAV and MP3 and reject the whole request for any other
+// audio, which a stored attachment would repeat on every later turn.
+const MUSE_AUDIO_MIMES = new Set(["audio/wav", "audio/wave", "audio/x-wav", "audio/mpeg", "audio/mp3"])
+const isMuse = (provider: string | undefined, modelID: string | undefined) =>
+  provider === "meta" || (modelID !== undefined && /(?:^|\/)muse-/i.test(modelID))
+
 type MediaUpdate = string | { readonly mime: string } | undefined
 
 const unsupportedMedia = (
@@ -171,6 +177,7 @@ const unsupportedMedia = (
   capabilities: Model.Capabilities,
   provider: string | undefined,
   api: string | undefined,
+  modelID: string | undefined,
 ): MediaUpdate => {
   // Stored media can carry any case or parameters (MCP servers report them as-is), so classify the bare type.
   const declared = Mime.essence(media.mime)
@@ -197,7 +204,9 @@ const unsupportedMedia = (
       ? modality
       : provider === "xai" && modality === "image" && !XAI_IMAGE_MIMES.has(mime)
         ? mime
-        : undefined
+        : modality === "audio" && isMuse(provider, modelID) && !MUSE_AUDIO_MIMES.has(mime)
+          ? mime
+          : undefined
   if (unsupported)
     return `ERROR: Cannot read ${label} (this model does not support ${unsupported} input). Inform the user.`
   // Providers reject a PDF that needs a password, and the stored one would fail every later turn.
@@ -318,7 +327,8 @@ export const unsupportedParts = (
   capabilities: Model.Capabilities,
   provider?: string,
   api?: string,
-) => replaceMedia(messages, (media) => unsupportedMedia(media, capabilities, provider, api))
+  modelID?: string,
+) => replaceMedia(messages, (media) => unsupportedMedia(media, capabilities, provider, api, modelID))
 
 const mediaKind = (mime: string): MediaLimit.MediaKind | undefined => mimeToModality(Mime.essence(mime))
 
@@ -526,6 +536,7 @@ export const layer = Layer.effect(
             model.capabilities,
             model.model.provider,
             model.model.api.name,
+            model.model.id,
           ),
           mediaLimits?.bounds(session.id, model),
         ),
