@@ -124,8 +124,8 @@ const materializeAttachment = Effect.fn("SessionPrompt.materializeAttachment")(f
       message: `Attachment exceeds the ${MAX_ATTACHMENT_BYTES} byte limit: ${label}`,
     })
 
-  const detected = resolved.mime ?? Mime.detect(resolved.bytes)
   const fileName = resolved.name ?? input.name
+  const detected = resolved.mime ?? Mime.detect(resolved.bytes, fileName)
   const mime =
     detected === "application/octet-stream"
       ? fallbackMime(resolved.declared, fileName ? FSUtil.mimeType(fileName) : undefined)
