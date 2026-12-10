@@ -2512,6 +2512,21 @@ describe("OpenAI Chat route", () => {
     }),
   )
 
+  it.effect("names the upstream error a gateway wraps in a mid-stream error event", () =>
+    Effect.gen(function* () {
+      const body = sseEvents({
+        error: {
+          message: "Provider returned error",
+          code: 400,
+          metadata: { raw: '{"error":{"message":"invalid base64 in file_data"}}', provider_name: "Meta" },
+        },
+      })
+      const error = yield* ai.generate(request).pipe(Effect.provide(fixedResponse(body)), Effect.flip)
+
+      expect(error.message).toBe("Provider returned error (Meta: invalid base64 in file_data)")
+    }),
+  )
+
   it.effect("short-circuits the upstream stream when the consumer takes a prefix", () =>
     Effect.gen(function* () {
       // The body has more chunks than we'll consume. If `Stream.take(1)` did

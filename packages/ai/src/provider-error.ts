@@ -198,10 +198,23 @@ const messageAt = <Fields extends Schema.Struct.Fields>(
   )
 
 // Common error body layouts that carry a human-readable message, in priority order.
-// Provider-specific layouts belong in their protocol.
+// Provider-specific layouts belong in their protocol. The gateway wrapper below is the exception: the executor
+// decodes HTTP error bodies here, before any protocol sees them.
 const decodeMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Union([
+      // OpenRouter answers an upstream failure with a generic "Provider returned error" and puts the upstream
+      // provider's own error body, as a string, in `metadata.raw`.
+      messageAt(
+        {
+          error: Schema.Struct({
+            message: Message,
+            metadata: Schema.Struct({ raw: Message, provider_name: Schema.optional(Schema.NullOr(Schema.String)) }),
+          }),
+        },
+        (body) =>
+          `${body.error.message} (${body.error.metadata.provider_name ?? "upstream"}: ${upstreamMessage(body.error.metadata.raw)})`,
+      ),
       messageAt({ error: Schema.Struct({ message: Message }) }, (body) => body.error.message),
       messageAt({ error: Message }, (body) => body.error),
       messageAt({ message: Message }, (body) => body.message),
@@ -218,6 +231,11 @@ const decodeMessage = Schema.decodeUnknownOption(
 )
 
 export const providerErrorMessage = (body: string) => Option.getOrUndefined(decodeMessage(body))
+
+// Declared with its return type so the recursive decode above has a type to infer from.
+function upstreamMessage(raw: string): string {
+  return providerErrorMessage(raw) ?? raw.trim()
+}
 
 export interface ProviderFailure {
   readonly message: string

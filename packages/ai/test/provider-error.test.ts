@@ -863,6 +863,28 @@ describe("provider error messages", () => {
     ])
   })
 
+  test("adds the upstream provider's error that OpenRouter wraps in metadata.raw", () => {
+    expect(
+      [
+        JSON.stringify({
+          error: {
+            message: "Provider returned error",
+            code: 400,
+            metadata: {
+              raw: '{"error":{"code":null,"message":"invalid base64 in file_data at input[1].content[1]: Data URIs must use valid base64 encoding.","param":null,"type":"invalid_request_error"}}',
+              provider_name: "Meta",
+              is_byok: false,
+            },
+          },
+        }),
+        JSON.stringify({ error: { message: "Provider returned error", metadata: { raw: " upstream timed out\n" } } }),
+      ].map(providerErrorMessage),
+    ).toEqual([
+      "Provider returned error (Meta: invalid base64 in file_data at input[1].content[1]: Data URIs must use valid base64 encoding.)",
+      "Provider returned error (upstream: upstream timed out)",
+    ])
+  })
+
   test("prefers the nested error message over a top-level message", () => {
     expect(providerErrorMessage('{"message":"Bad Request","error":{"message":"model not found"}}')).toBe(
       "model not found",
