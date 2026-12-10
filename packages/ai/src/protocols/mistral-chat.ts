@@ -54,6 +54,7 @@ type MistralUserContent =
   | MistralTextContent
   | { readonly type: "image_url"; readonly image_url: string }
   | { readonly type: "document_url"; readonly document_url: string }
+  | { readonly type: "input_audio"; readonly input_audio: string }
 
 type MistralAssistantToolCall = {
   readonly id: string
@@ -202,6 +203,12 @@ const MistralStreamEvent = Schema.Union([Schema.Literal(DONE), Protocol.jsonEven
 
 const lowerMedia = Effect.fnUntraced(function* (part: MediaPart) {
   const mime = part.media.mediaType.toLowerCase()
+  // Voxtral reads audio as the file's bare base64 string; Mistral documents no URL form for it.
+  if (part.media.kind === "audio")
+    return {
+      type: "input_audio" as const,
+      input_audio: (yield* ProviderShared.requireInlineMedia("Mistral Chat", part.media)).base64,
+    }
   const url =
     ProviderShared.mediaUrl(part.media) ??
     (yield* ProviderShared.requireInlineMedia("Mistral Chat", part.media)).dataUrl
@@ -224,7 +231,15 @@ const lowerUser = Effect.fnUntraced(function* (message: UserMessage) {
   }
   if (content.every((part) => part.type === "text"))
     return { role: "user" as const, content: content.map((part) => part.text).join("") }
-  return { role: "user" as const, content }
+  // With tools in the request, Voxtral answers that it cannot process audio when the audio follows the text, and
+  // transcribes it when the audio comes first, as in Mistral's examples.
+  return {
+    role: "user" as const,
+    content: [
+      ...content.filter((part) => part.type === "input_audio"),
+      ...content.filter((part) => part.type !== "input_audio"),
+    ],
+  }
 })
 
 const lowerToolCall = (part: ToolCallPart, normalizeID: (id: string) => string): MistralAssistantToolCall => ({

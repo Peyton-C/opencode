@@ -151,10 +151,10 @@ const mimeToModality = (mime: string) => {
 // xAI rejects any other image type (e.g. GIF) with invalid_image, and the stored image would fail every later turn.
 const XAI_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"])
 
-// Only Gemini's protocols carry video, and they and Chat Completions and Responses (`input_audio`) carry audio. Other
-// protocols reject them, even for a model that lists the modality.
+// Only Gemini's protocols carry video, and they, Chat Completions, Responses and Mistral's chat (`input_audio`) carry
+// audio. Other protocols reject them, even for a model that lists the modality.
 const VIDEO_APIS = new Set(["generate-content", "interactions"])
-const AUDIO_APIS = new Set([...VIDEO_APIS, "chat-completions", "responses"])
+const AUDIO_APIS = new Set([...VIDEO_APIS, "chat-completions", "responses", "mistral-chat"])
 
 // Meta's Muse models, directly or through a gateway, read only WAV and MP3 and reject the whole request for any other
 // audio, which a stored attachment would repeat on every later turn.

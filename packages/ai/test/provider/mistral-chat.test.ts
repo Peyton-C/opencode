@@ -291,6 +291,49 @@ describe("Mistral Chat", () => {
     }),
   )
 
+  it.effect("sends audio as bare base64 ahead of user text, and in place in tool results", () =>
+    Effect.gen(function* () {
+      const prepared = yield* compileRequest(
+        ai.request({
+          model: Mistral.mistral({ apiKey: "fixture" }).model("voxtral-small-latest"),
+          messages: [
+            Message.user([
+              { type: "text", text: "Transcribe this." },
+              { type: "media", media: Media.base64("AAECAw==", "audio/wav") },
+            ]),
+            Message.tool({
+              id: "Ab12Cd34E",
+              name: "read",
+              resultType: "content",
+              result: [
+                { type: "text", text: "Audio read successfully" },
+                { type: "file", mime: "audio/mpeg", uri: "data:audio/mpeg;base64,AAECAw==" },
+              ],
+            }),
+          ],
+        }),
+      )
+      expect(prepared.body.messages).toEqual([
+        {
+          role: "user",
+          content: [
+            { type: "input_audio", input_audio: "AAECAw==" },
+            { type: "text", text: "Transcribe this." },
+          ],
+        },
+        {
+          role: "tool",
+          tool_call_id: "Ab12Cd34E",
+          name: "read",
+          content: [
+            { type: "text", text: "Audio read successfully" },
+            { type: "input_audio", input_audio: "AAECAw==" },
+          ],
+        },
+      ])
+    }),
+  )
+
   it.effect("concatenates text-only user and tool content without separators", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(

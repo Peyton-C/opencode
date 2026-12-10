@@ -356,6 +356,10 @@ describe("SessionModelRequest.unsupportedParts audio and video", () => {
     const accepts = capabilities(["text", "audio", "video"])
 
     expect(unsupportedParts(messages, accepts, "google", "generate-content")).toEqual(messages)
+    expect(unsupportedParts(messages, accepts, "mistral", "mistral-chat")[0]?.content).toEqual([
+      messages[0]?.content[0],
+      TextPart.make('ERROR: Cannot read "clip.mp4" (this model does not support video input). Inform the user.'),
+    ])
     expect(unsupportedParts(messages, accepts, "anthropic", "messages")[0]?.content).toEqual([
       TextPart.make('ERROR: Cannot read "clip.wav" (this model does not support audio input). Inform the user.'),
       TextPart.make('ERROR: Cannot read "clip.mp4" (this model does not support video input). Inform the user.'),
