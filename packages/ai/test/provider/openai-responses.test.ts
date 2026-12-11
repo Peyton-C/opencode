@@ -1907,7 +1907,7 @@ describe("OpenAI Responses route", () => {
     }),
   )
 
-  it.effect("passes non-image tool-result content through as an input file", () =>
+  it.effect("passes other tool-result files through as input files", () =>
     Effect.gen(function* () {
       const prepared = yield* compileRequest(
         ai.request({
@@ -1918,14 +1918,14 @@ describe("OpenAI Responses route", () => {
               id: "call_1",
               name: "fetch",
               resultType: "content",
-              result: [{ type: "file", uri: "data:audio/mpeg;base64,AAECAw==", mime: "audio/mpeg" }],
+              result: [{ type: "file", uri: "data:text/plain;base64,AAECAw==", mime: "text/plain" }],
             }),
           ],
         }),
       )
 
       expect(expectToolOutput(prepared.body).output).toEqual([
-        { type: "input_file", filename: "file", file_data: "data:audio/mpeg;base64,AAECAw==" },
+        { type: "input_file", filename: "file", file_data: "data:text/plain;base64,AAECAw==" },
       ])
     }),
   )
@@ -1953,6 +1953,69 @@ describe("OpenAI Responses route", () => {
       expect(expectToolOutput(prepared.body).output).toEqual([
         { type: "input_image", image_url: "https://example.com/image.png" },
         { type: "input_file", file_url: "https://example.com/report.pdf" },
+      ])
+    }),
+  )
+
+  it.effect("sends OpenAI audio as user content and keeps stem order across parallel tool outputs", () =>
+    Effect.gen(function* () {
+      const prepared = yield* compileRequest(
+        ai.request({
+          model: OpenAI.openai({ apiKey: "test" }).model("gpt-6.3-astra"),
+          messages: [
+            Message.user({ type: "media", media: Media.base64("AA==", "audio/mpeg") }),
+            Message.assistant([
+              ToolCallPart.make({ id: "a", name: "stem", input: {} }),
+              ToolCallPart.make({ id: "b", name: "read", input: {} }),
+            ]),
+            Message.tool({
+              id: "a",
+              name: "stem",
+              resultType: "content",
+              result: [
+                { type: "text", text: "Bass" },
+                { type: "file", uri: "data:audio/mp4;base64,AQ==", mime: "audio/mp4" },
+                { type: "text", text: "Vocals" },
+                { type: "file", uri: "data:audio/wav;base64,Ag==", mime: "audio/wav" },
+              ],
+            }),
+            Message.tool({
+              id: "b",
+              name: "read",
+              resultType: "content",
+              result: [{ type: "file", uri: "data:audio/ogg;base64,Aw==", mime: "audio/ogg" }],
+            }),
+          ],
+        }),
+      )
+      expect(prepared.body.input).toEqual([
+        { type: "message", role: "user", content: [{ type: "input_audio", audio_url: "data:audio/mpeg;base64,AA==" }] },
+        expect.objectContaining({ type: "function_call", call_id: "a" }),
+        expect.objectContaining({ type: "function_call", call_id: "b" }),
+        {
+          type: "function_call_output",
+          call_id: "a",
+          output: [
+            { type: "input_text", text: "Bass" },
+            { type: "input_text", text: "Audio 1 in the following user message." },
+            { type: "input_text", text: "Vocals" },
+            { type: "input_text", text: "Audio 2 in the following user message." },
+          ],
+        },
+        {
+          type: "function_call_output",
+          call_id: "b",
+          output: [{ type: "input_text", text: "Audio 3 in the following user message." }],
+        },
+        {
+          type: "message",
+          role: "user",
+          content: [
+            { type: "input_audio", audio_url: "data:audio/mp4;base64,AQ==" },
+            { type: "input_audio", audio_url: "data:audio/wav;base64,Ag==" },
+            { type: "input_audio", audio_url: "data:audio/ogg;base64,Aw==" },
+          ],
+        },
       ])
     }),
   )

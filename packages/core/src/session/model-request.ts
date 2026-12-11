@@ -156,6 +156,17 @@ const XAI_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"])
 const VIDEO_APIS = new Set(["generate-content", "interactions"])
 const AUDIO_APIS = new Set([...VIDEO_APIS, "chat-completions", "responses", "mistral-chat"])
 
+// Responses needs a sample rate for raw PCM, which a file attachment doesn't supply.
+// https://developers.openai.com/api/docs/guides/audio-understanding
+const OPENAI_AUDIO_MIMES = new Set(["audio/wav", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm"])
+const OPENAI_AUDIO_ALIASES = new Map([
+  ["audio/wave", "audio/wav"],
+  ["audio/x-wav", "audio/wav"],
+  ["audio/mp3", "audio/mpeg"],
+  ["audio/m4a", "audio/mp4"],
+  ["audio/x-m4a", "audio/mp4"],
+])
+
 // Meta's Muse models, directly or through a gateway, read only WAV and MP3 and reject the whole request for any other
 // audio, which a stored attachment would repeat on every later turn.
 const MUSE_AUDIO_MIMES = new Set(["audio/wav", "audio/wave", "audio/x-wav", "audio/mpeg", "audio/mp3"])
@@ -209,6 +220,17 @@ const unsupportedMedia = (
           : undefined
   if (unsupported)
     return `ERROR: Cannot read ${label} (this model does not support ${unsupported} input). Inform the user.`
+  if (modality === "audio" && provider === "openai" && api === "responses" && !isMuse(provider, modelID)) {
+    mime = OPENAI_AUDIO_ALIASES.get(declared) ?? declared
+    if (!OPENAI_AUDIO_MIMES.has(mime))
+      return `ERROR: Cannot read ${label} (${mime}). Request the audio again as WAV, MP3, M4A, Ogg or WebM.`
+    if (!media.inline) return `ERROR: Cannot read ${label} from a remote audio URL. Attach the audio file directly.`
+    const size =
+      media.inline.kind === "base64" ? media.inline.data.length : Math.ceil(media.inline.data.byteLength / 3) * 4
+    if (size + `data:${mime};base64,`.length > 50 * 1024 * 1024)
+      return `ERROR: ${label} exceeds the 50 MiB inline audio limit. Request a shorter clip.`
+    if (mime !== media.mime) return { mime }
+  }
   // Providers reject a PDF that needs a password, and the stored one would fail every later turn.
   const bytes = modality === "pdf" ? media.data() : undefined
   if (bytes && Pdf.needsPassword(bytes))

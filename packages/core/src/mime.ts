@@ -5,8 +5,8 @@ import { Media } from "@opencode/ai/effect"
 export function detect(bytes: Uint8Array, path?: string) {
   const media = detectMedia(bytes)
   if (media === undefined) return isText(bytes) ? "text/plain" : "application/octet-stream"
-  // A generic `isom` MP4 brand is shared by audio-only and video files; a `.m4a`/`.aac` name refines it to audio. The
-  // name never decides a type on its own, so unknown text stays `text/plain`.
+  // MP4 and WebM headers don't always distinguish audio from video. The name alone never decides the type.
+  if (media === "video/webm" && path?.toLowerCase().endsWith(".weba")) return "audio/webm"
   return media === "video/mp4" && path !== undefined ? (Media.fileMediaType(bytes, path) ?? media) : media
 }
 
@@ -59,8 +59,7 @@ export function detectMediaFromBase64(value: string) {
   return detectMedia(Buffer.from(head.slice(0, head.length - (head.length % 4)), "base64"))
 }
 
-// Audio and video formats Gemini, the main model family that accepts them, documents. Other containers stay binary files,
-// since a stored attachment the provider rejects would fail every later request.
+// Media containers recognized by the session. Provider-specific limits apply when building the request.
 export const audioVideo = new Set([
   "audio/wav",
   "audio/mpeg",
@@ -69,6 +68,7 @@ export const audioVideo = new Set([
   "audio/ogg",
   "audio/flac",
   "audio/mp4",
+  "audio/webm",
   "video/mp4",
   "video/mpeg",
   "video/quicktime",

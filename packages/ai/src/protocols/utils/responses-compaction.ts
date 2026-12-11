@@ -70,9 +70,9 @@ const Response = Schema.Struct({
       Schema.Struct({
         ...MessageFields,
         role: Schema.Literal("user"),
-        content: Schema.Array(Schema.Union([Text, OpenResponses.OpenResponsesInputImage, File])).check(
-          Schema.isMinLength(1),
-        ),
+        content: Schema.Array(
+          Schema.Union([Text, OpenResponses.OpenResponsesInputImage, OpenResponses.OpenResponsesInputAudio, File]),
+        ).check(Schema.isMinLength(1)),
       }),
       Schema.Struct({
         ...MessageFields,
@@ -187,6 +187,7 @@ function toMessage(item: Output, model: LLMRequest["model"]): Message {
     native: { [key]: { itemId: item.id, type: item.type, status: item.status, phase: item.phase } },
     content: item.content.map((part): TextPart | MediaPart => {
       if (part.type === "input_text" || part.type === "output_text") return { type: "text", text: part.text }
+      if (part.type === "input_audio") return { type: "media", media: replayMedia(part.audio_url, "audio/*") }
       if (part.type === "input_image")
         return {
           type: "media",

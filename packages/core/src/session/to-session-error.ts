@@ -24,7 +24,7 @@ const tokenSharingMessages = {
     "You've reached the usage limit your ChatGPT workspace admin set for you. Ask them to raise it in the OpenAI Admin Console.",
   subscription_sharing_usage_unavailable: "ChatGPT usage can't be checked right now. Try again later.",
   subscription_sharing_unsupported_capability:
-    "This request uses a feature ChatGPT token sharing doesn't support. Remove the unsupported feature and try again.",
+    "This request uses a feature ChatGPT token sharing doesn't support. Remove the unsupported feature or connect OpenAI with an API key.",
   subscription_sharing_route_not_supported:
     "ChatGPT token sharing doesn't support this API route. Check the configured endpoint and HTTP method.",
   subscription_sharing_invalid_user: "This ChatGPT connection is no longer valid. Reconnect to ChatGPT.",

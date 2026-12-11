@@ -383,6 +383,33 @@ describe("SessionModelRequest.unsupportedParts audio and video", () => {
     expect(unsupportedParts(messages, accepts, "opencode-go", "responses")[0]?.content).toEqual([audio, videoRefused])
   })
 
+  test("normalizes OpenAI audio and replaces old FLAC stems without changing Gemini history", () => {
+    const messages = [
+      Message.user({ type: "media", media: Media.base64("AAAA", "audio/x-wav") }),
+      Message.tool({
+        id: "audio",
+        name: "stem",
+        resultType: "content",
+        result: [
+          { type: "file", uri: "data:audio/flac;base64,AAAA", mime: "audio/flac", name: "Bass.flac" },
+          { type: "file", uri: "data:audio/x-m4a;base64,AAAA", mime: "audio/x-m4a" },
+        ],
+      }),
+    ]
+    const accepts = capabilities(["text", "audio"])
+    const result = unsupportedParts(messages, accepts, "openai", "responses", "gpt-6.3-astra")
+    expect(result[0]?.content[0]).toMatchObject({ media: { mediaType: "audio/wav" } })
+    expect(result[1]?.content[0]).toMatchObject({
+      result: {
+        value: [
+          { type: "text", text: expect.stringContaining('"Bass.flac" (audio/flac)') },
+          { type: "file", uri: "data:audio/mp4;base64,AAAA", mime: "audio/mp4" },
+        ],
+      },
+    })
+    expect(unsupportedParts(messages, accepts, "google", "generate-content")).toBe(messages)
+  })
+
   test("sends Muse only WAV and MP3, directly or through a gateway", () => {
     const wav = { type: "media" as const, media: Media.base64("AAAA", "audio/wav"), filename: "clip.wav" }
     const mp3 = { type: "media" as const, media: Media.base64("AAAA", "audio/mpeg"), filename: "clip.mp3" }

@@ -156,4 +156,11 @@ describe("Mime.detect with a path", () => {
     expect(Mime.detect(ftyp("isom"), "sound.aac")).toBe("audio/aac")
     expect(Mime.detect(ftyp("isom"), "clip.mp4")).toBe("video/mp4")
   })
+
+  it("recognizes WebM audio only with a WebM header and an audio extension", () => {
+    const webm = bytes(0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x82, 0x84, ...ascii("webm"))
+    expect(Mime.detect(webm, "clip.weba")).toBe("audio/webm")
+    expect(Mime.detect(webm, "clip.webm")).toBe("video/webm")
+    expect(Mime.detect(ascii("text"), "clip.weba")).toBe("text/plain")
+  })
 })

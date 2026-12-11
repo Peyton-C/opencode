@@ -47,6 +47,10 @@ export const OpenResponsesInputImage = Schema.Struct({
   image_url: Schema.String,
   detail: Schema.optional(Schema.String),
 })
+export const OpenResponsesInputAudio = Schema.Struct({
+  type: Schema.tag("input_audio"),
+  audio_url: Schema.String,
+})
 export const OpenResponsesInputFile = Schema.Struct({
   type: Schema.tag("input_file"),
   filename: Schema.optional(Schema.String),
@@ -60,7 +64,7 @@ export type MediaInput =
   | { readonly type: "input_video"; readonly video_url: string }
   | { readonly type: "input_audio"; readonly input_audio: { readonly data: string; readonly format: string } }
   | { readonly type: "input_audio"; readonly data: string; readonly format: string }
-  | { readonly type: "input_audio"; readonly audio_url: string; readonly format: string }
+  | (typeof OpenResponsesInputAudio.Type & { readonly format?: string })
 type OpenResponsesInputContent = typeof OpenResponsesInputText.Type | MediaInput
 
 export const OpenResponsesOutputText = Schema.Struct({
@@ -550,6 +554,11 @@ const lowerMedia = Effect.fnUntraced(function* (part: MediaPart, request: LLMReq
         format: audioFormat(part.media.mediaType),
       },
     }
+  if (part.media.kind === "audio" && request.model.provider === "openai")
+    return {
+      type: "input_audio" as const,
+      audio_url: (yield* ProviderShared.requireInlineMedia(adapter.name, part.media)).dataUrl,
+    }
   const rawDetail = part.native?.[metadataKey(request.model)]?.detail
   const detail = rawDetail === undefined ? undefined : yield* decodeImageDetail(rawDetail)
   const mime = part.media.mediaType.toLowerCase()
@@ -596,13 +605,29 @@ const lowerToolResultOutput = Effect.fnUntraced(function* (
   part: ToolResultPart,
   request: LLMRequest,
   adapter: ProviderAdapter,
+  attachments: MediaInput[],
 ) {
   // Text/json/error results are encoded as a plain string for backward
   // compatibility with existing cassettes and provider expectations.
   if (part.result.type !== "content") return ProviderShared.toolResultText(part)
   // Preserve the narrowed array element type when compiled through a consumer package.
   const content: ReadonlyArray<Content> = part.result.value
-  return yield* Effect.forEach(content, (item) => lowerToolResultContentItem(item, request, adapter))
+  const output = yield* Effect.forEach(content, (item) => lowerToolResultContentItem(item, request, adapter))
+  if (isMuse(request)) {
+    const moved = output.filter(nestedMediaRejected)
+    if (!moved.length) return output
+    attachments.push(...moved)
+    return moved.length === output.length
+      ? "Media attached in the following user message."
+      : output.filter((item) => !nestedMediaRejected(item))
+  }
+  if (request.model.provider !== "openai") return output
+  // Keep labels in the tool result and number clips across parallel calls in attachment order.
+  return output.map((item) => {
+    if (item.type !== "input_audio") return item
+    attachments.push(item)
+    return { type: "input_text" as const, text: `Audio ${attachments.length} in the following user message.` }
+  })
 })
 
 const DEFAULT_EFFORT = "medium"
@@ -621,7 +646,7 @@ export const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, a
   const key = metadataKey(request.model)
   const custom = OpenAIFreeform.tools(request)
   const muse = isMuse(request)
-  // Muse tool-result audio and video, attached in a user message after the complete result batch.
+  // OpenAI accepts audio only in user messages. Keep parallel tool outputs together before attaching their clips.
   const attachments: MediaInput[] = []
   const flushAttachments = () => {
     if (attachments.length > 0) input.push({ type: "message", role: "user", content: attachments.splice(0) })
@@ -785,18 +810,10 @@ export const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, a
     }
 
     for (const part of message.content) {
-      const output = yield* lowerToolResultOutput(part, request, adapter)
-      const moved = muse && typeof output !== "string" ? output.filter(nestedMediaRejected) : []
-      attachments.push(...moved)
       input.push({
         type: customTool(part) ? "custom_tool_call_output" : "function_call_output",
         call_id: part.id,
-        output:
-          typeof output === "string" || moved.length === 0
-            ? output
-            : moved.length === output.length
-              ? "Media attached in the following user message."
-              : output.filter((item) => !nestedMediaRejected(item)),
+        output: yield* lowerToolResultOutput(part, request, adapter, attachments),
       })
     }
   }
