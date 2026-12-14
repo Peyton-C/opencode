@@ -1029,6 +1029,44 @@ describe("ChatGPTPlugin", () => {
     }),
   )
 
+  for (const connection of ["chatgpt", "key"] as const) {
+    it.effect(`${connection} ${connection === "key" ? "keeps" : "drops"} audio and video input`, () =>
+      Effect.gen(function* () {
+        const catalog = yield* Provider.Service
+        const models = yield* Model.Service
+        const credentials = yield* Credential.Service
+        const modelID = Model.ID.make("gpt-6.2-astra")
+        yield* catalog.transform((editor) => {
+          editor.update(Provider.ID.openai, (provider) => {
+            provider.package = "@opencode/ai/providers/openai/responses"
+          })
+          editor.models.update(Provider.ID.openai, modelID, (model) => {
+            model.capabilities = { tools: true, input: ["text", "image", "pdf", "audio", "video"], output: ["text"] }
+          })
+        })
+        yield* credentials.create({
+          integrationID: Integration.ID.make("openai"),
+          value:
+            connection === "key"
+              ? Credential.Key.make({ type: "key", key: "sk-test" })
+              : Credential.OAuth.make({
+                  type: "oauth",
+                  methodID: Integration.MethodID.make("chatgpt-token-sharing"),
+                  access: "chatgpt-token",
+                  refresh: "refresh",
+                  expires: Date.now() + 60 * 60_000,
+                  metadata: { clientID: "oaiapp_issued" },
+                }),
+        })
+        yield* addPlugin()
+
+        expect(required(yield* models.get(Provider.ID.openai, modelID)).capabilities.input).toEqual(
+          connection === "key" ? ["text", "image", "pdf", "audio", "video"] : ["text", "image", "pdf"],
+        )
+      }),
+    )
+  }
+
   it.effect("keeps the full OpenAI catalog under an API key connection", () =>
     Effect.gen(function* () {
       const catalog = yield* Provider.Service
