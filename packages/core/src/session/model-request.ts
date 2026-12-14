@@ -166,6 +166,9 @@ const OPENAI_AUDIO_ALIASES = new Map([
   ["audio/m4a", "audio/mp4"],
   ["audio/x-m4a", "audio/mp4"],
 ])
+// A gateway such as OpenCode Zen reports its own provider, so match its OpenAI models by name.
+const isOpenAI = (provider: string | undefined, modelID: string | undefined) =>
+  provider === "openai" || (modelID !== undefined && /(?:^|\/)gpt-/i.test(modelID))
 
 // Meta's Muse models, directly or through a gateway, read only WAV and MP3 and reject the whole request for any other
 // audio, which a stored attachment would repeat on every later turn.
@@ -220,7 +223,7 @@ const unsupportedMedia = (
           : undefined
   if (unsupported)
     return `ERROR: Cannot read ${label} (this model does not support ${unsupported} input). Inform the user.`
-  if (modality === "audio" && provider === "openai" && api === "responses" && !isMuse(provider, modelID)) {
+  if (modality === "audio" && api === "responses" && isOpenAI(provider, modelID) && !isMuse(provider, modelID)) {
     mime = OPENAI_AUDIO_ALIASES.get(declared) ?? declared
     if (!OPENAI_AUDIO_MIMES.has(mime))
       return `ERROR: Cannot read ${label} (${mime}). Request the audio again as WAV, MP3, M4A, Ogg or WebM.`

@@ -407,6 +407,7 @@ describe("SessionModelRequest.unsupportedParts audio and video", () => {
         ],
       },
     })
+    expect(unsupportedParts(messages, accepts, "opencode", "responses", "gpt-6.3-astra")).toEqual(result)
     expect(unsupportedParts(messages, accepts, "google", "generate-content")).toBe(messages)
   })
 
@@ -427,9 +428,9 @@ describe("SessionModelRequest.unsupportedParts audio and video", () => {
     expect(
       unsupportedParts(messages, accepts, "opencode-go", "responses", "muse-spark-1.2-contributor")[0]?.content,
     ).toEqual(refused)
-    expect(unsupportedParts(messages, accepts, "openrouter", "chat-completions", "meta/muse-wonder")[0]?.content).toEqual(
-      refused,
-    )
+    expect(
+      unsupportedParts(messages, accepts, "openrouter", "chat-completions", "meta/muse-wonder")[0]?.content,
+    ).toEqual(refused)
     expect(unsupportedParts(messages, accepts, "opencode-go", "chat-completions", "mimo-v2.6-pro")).toEqual(messages)
   })
 })

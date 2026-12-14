@@ -554,7 +554,7 @@ const lowerMedia = Effect.fnUntraced(function* (part: MediaPart, request: LLMReq
         format: audioFormat(part.media.mediaType),
       },
     }
-  if (part.media.kind === "audio" && request.model.provider === "openai")
+  if (part.media.kind === "audio" && isOpenAI(request))
     return {
       type: "input_audio" as const,
       audio_url: (yield* ProviderShared.requireInlineMedia(adapter.name, part.media)).dataUrl,
@@ -621,7 +621,7 @@ const lowerToolResultOutput = Effect.fnUntraced(function* (
       ? "Media attached in the following user message."
       : output.filter((item) => !nestedMediaRejected(item))
   }
-  if (request.model.provider !== "openai") return output
+  if (!isOpenAI(request)) return output
   // Keep labels in the tool result and number clips across parallel calls in attachment order.
   return output.map((item) => {
     if (item.type !== "input_audio") return item
@@ -636,6 +636,8 @@ const DEFAULT_EFFORT = "medium"
 // reject audio or video nested in a tool result, and reject a commentary message replayed while a call is waiting
 // for its output.
 const isMuse = (request: LLMRequest) => request.model.provider === "meta" || /(?:^|\/)muse-/i.test(request.model.id)
+// OpenAI models keep their audio format behind a gateway such as OpenCode Zen, which reports its own provider.
+const isOpenAI = (request: LLMRequest) => request.model.provider === "openai" || /(?:^|\/)gpt-/i.test(request.model.id)
 const nestedMediaRejected = <Part extends { readonly type: string }>(
   part: Part,
 ): part is Extract<Part, { readonly type: "input_audio" | "input_video" }> =>

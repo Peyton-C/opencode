@@ -2020,6 +2020,42 @@ describe("OpenAI Responses route", () => {
     }),
   )
 
+  it.effect("sends OpenAI models behind a gateway the same native audio", () =>
+    Effect.gen(function* () {
+      const prepared = yield* compileRequest(
+        ai.request({
+          // Core gives OpenCode Zen's models its own provider ID.
+          model: LanguageModel.update(
+            OpenAI.openai({ apiKey: "test", baseURL: "https://opencode.ai/inference/openai/v1" }).model(
+              "gpt-6.3-astra",
+            ),
+            { provider: "opencode" },
+          ),
+          messages: [
+            Message.user({ type: "media", media: Media.base64("AA==", "audio/mpeg") }),
+            Message.assistant([ToolCallPart.make({ id: "a", name: "read", input: {} })]),
+            Message.tool({
+              id: "a",
+              name: "read",
+              resultType: "content",
+              result: [{ type: "file", uri: "data:audio/wav;base64,AQ==", mime: "audio/wav" }],
+            }),
+          ],
+        }),
+      )
+      expect(prepared.body.input).toEqual([
+        { type: "message", role: "user", content: [{ type: "input_audio", audio_url: "data:audio/mpeg;base64,AA==" }] },
+        expect.objectContaining({ type: "function_call", call_id: "a" }),
+        {
+          type: "function_call_output",
+          call_id: "a",
+          output: [{ type: "input_text", text: "Audio 1 in the following user message." }],
+        },
+        { type: "message", role: "user", content: [{ type: "input_audio", audio_url: "data:audio/wav;base64,AQ==" }] },
+      ])
+    }),
+  )
+
   it.effect("lowers Meta, Muse through a gateway, and Alibaba user/tool audio using their native formats", () =>
     Effect.gen(function* () {
       for (const [audioModel, audio] of [
